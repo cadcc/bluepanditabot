@@ -89,9 +89,12 @@ No current command uses `opts`. The syntax is there for new ones.
 - **Persistent.** Use `context.chat_data`, `context.user_data` or
   `context.bot_data`. `PicklePersistence` stores them in `./db`. It is
   configured with `on_flush=False` and the default `update_interval`, so
-  changes are saved every 60 seconds and on shutdown. A crash loses up to a
-  minute of changes. `PicklePersistence.flush()` is a coroutine, so the
-  unawaited `data.persistence.flush()` calls in `commands/tag.py` do nothing.
+  changes are saved every 60 seconds and on shutdown. To save a change to
+  `chat_data` right away, so a crash cannot lose it, call
+  `await save_chat_data(update, context)` from `utils.py`, as the tag
+  commands do. Don't use `data.persistence.flush()`: it writes the
+  persistence's own copy, which only picks up changes on the next periodic
+  update.
 
 ## Configuration
 

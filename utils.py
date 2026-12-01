@@ -76,6 +76,20 @@ async def try_poll(bot: Bot, attempts: int = 2, **params) -> None:
     await _try_send(bot, attempts, bot.send_poll, error_message, **params)
 
 
+async def save_chat_data(update: Update, context: CallbackContext) -> None:
+    """
+    Writes this chat's chat_data to the persistence file now.
+
+    The application only saves chat_data every `update_interval` seconds, and
+    only marks the current chat for saving after its handler returns, so mark
+    it first. PicklePersistence.flush() alone would write the stale copy the
+    persistence already holds.
+    """
+    context.application.mark_data_for_update_persistence(
+        chat_ids=update.effective_chat.id)
+    await context.application.update_persistence()
+
+
 async def try_delete(bot: Bot, attempts: int = 2, **params) -> None:
     """
     Make multiple attempts to delete a message.

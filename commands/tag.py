@@ -1,16 +1,13 @@
 from telegram import Update
 from telegram.ext import CallbackContext
 
-import pickle
 import re
 
-import data
-from data import persistence
 from commands.decorators import command, member_exclusive
 from commands.base import Command
 from config.logger import log_command
 from utils import try_msg, guard_editable_bot_message, try_edit, try_delete, \
-    guard_reply_to_message, guard_reply_to_bot_message
+    guard_reply_to_message, guard_reply_to_bot_message, save_chat_data
 from telegram import ForceReply, InlineKeyboardButton, InlineKeyboardMarkup, Message, Update
 from telegram.ext import filters
 
@@ -30,7 +27,7 @@ async def new_group(update: Update, context: CallbackContext, cmd: Command) -> N
         tag_groups = context.chat_data.get("tag_groups", {})
         if arg not in tag_groups:
             tag_groups[arg] = set()
-            data.persistence.flush()
+            await save_chat_data(update, context)
             message = f"Grupo {arg} creado"
         else:
             message = f"Grupo {arg} ya existe"
@@ -94,10 +91,11 @@ async def gadd(update: Update, context: CallbackContext) -> None:
     for nametag in nametags:
         if nametag not in tag_groups[group]:
             tag_groups[group].add(nametag)
-            data.persistence.flush()
             added.append(nametag)
         else:
             ignored.append(nametag)
+    if added:
+        await save_chat_data(update, context)
     response = "En el grupo " + group + "...\n"
     if added:
         response += "\n\U0001F4A1 Taggeare a \n- "+"\n- ".join(added)
@@ -157,10 +155,11 @@ async def grm(update: Update, context: CallbackContext) -> None:
     for nametag in nametags:
         if nametag in tag_groups[group]:
             tag_groups[group].discard(nametag)
-            data.persistence.flush()
             removed.append(nametag)
         else:
             ignored.append(nametag)
+    if removed:
+        await save_chat_data(update, context)
     response = "En el grupo " + group + "...\n"
     if removed:
         response += "\n\U0001F44B Ya no taggeare a \n- "+"\n- ".join(removed)
@@ -194,11 +193,12 @@ RENAME_PROMPT_REGEX = re.compile(
     "^" + re.escape(RENAME_PROMPT) + r"«(?P<group>.+)»", re.DOTALL)
 
 
-def _rename(tag_groups: dict, old: str, new: str) -> str:
+async def _rename(update: Update, context: CallbackContext, old: str, new: str) -> str:
     """
-    Renames group `old` to `new`, keeping its members, and returns the
-    message to show. chat_data is saved by the persistence's periodic update.
+    Renames group `old` to `new` in this chat, keeping its members, and
+    returns the message to show.
     """
+    tag_groups = context.chat_data.get("tag_groups", dict())
     new = new.strip()
     if old not in tag_groups:
         return f"\U0001F44E No existe el grupo {old}"
@@ -212,6 +212,7 @@ def _rename(tag_groups: dict, old: str, new: str) -> str:
         return f"\U0001F44E Ya existe un grupo llamado {new}"
 
     tag_groups[new] = tag_groups.pop(old)
+    await save_chat_data(update, context)
     return f"Grupo {old} renombrado a {new}"
 
 
@@ -274,8 +275,7 @@ async def rename_group_reply(update: Update, context: CallbackContext) -> None:
     if not match:
         return
 
-    tag_groups = context.chat_data.get("tag_groups", dict())
-    response = _rename(tag_groups, match.group("group"), update.message.text)
+    response = await _rename(update, context, match.group("group"), update.message.text)
     await try_msg(context.bot,
                   chat_id=update.message.chat_id,
                   message_thread_id=update.message.message_thread_id,
@@ -317,7 +317,7 @@ async def rename_group(update: Update, context: CallbackContext, cmd: Command) -
     if len(arg) != 2:
         response = "\U0001F44E Uso: /rename_group nombre_actual nombre_nuevo"
     else:
-        response = _rename(tag_groups, arg[0], arg[1])
+        response = await _rename(update, context, arg[0], arg[1])
     await try_msg(context.bot,
                   chat_id=update.message.chat_id,
                   message_thread_id=update.message.message_thread_id,
@@ -373,7 +373,6 @@ async def list_groups(update: Update, context: CallbackContext, cmd: Command) ->
     if "tag_groups" not in context.chat_data:
         context.chat_data["tag_groups"] = {}
     tag_groups = context.chat_data.get("tag_groups", {})
-    data.persistence.flush()
     if len(tag_groups) == 0:
         message = "No hay grupos creados"
     else:
