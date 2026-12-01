@@ -1,21 +1,34 @@
+import asyncio
 import html
 import re
-from typing import Dict, List, Optional, Tuple
+import time
+from typing import Dict, List, Optional, Set, Tuple
 
 import httpx
-from telegram import Update
+from telegram import Bot, Message, Update
+from telegram.error import BadRequest, Forbidden, RetryAfter, TelegramError
 from telegram.ext import CallbackContext
 
 from commands.base import Command
 from commands.decorators import command
 from config import mufasa
 from config.logger import logger
-from utils import try_msg
+from utils import try_delete, try_msg
 
 # Accepts 12345678-5 or 12.345.678-5 (DV may be K/k).
 RUT_REGEX = re.compile(r"^(?P<body>\d{1,3}(?:\.\d{3})+|\d{1,9})-(?P<dv>[0-9kK])$")
 
 USAGE = "Uso: <code>/codigo 12345678-5</code> o <code>/codigo 12.345.678-5</code>"
+
+# Telegram does not tell bots when a message is deleted, so the bot checks
+# its /codigo answers every WATCH_INTERVAL seconds, for WATCH_DURATION seconds
+# after the command, and resends any answer that is gone. Once WATCH_DURATION
+# is up, the answer is deleted.
+WATCH_INTERVAL = 30
+WATCH_DURATION = 24 * 60 * 60
+
+# Strong references to the running watchers, so they aren't garbage collected.
+_watchers: Set[asyncio.Task] = set()
 
 
 def compute_dv(body: int) -> str:
@@ -87,14 +100,80 @@ async def fetch_carreras_of_rut(rut_body: int) -> List[Tuple[str, str]]:
     ]
 
 
-@command(member_exclusive=True)
+async def message_exists(bot: Bot, chat_id: int, message_id: int) -> bool:
+    """
+    Whether a message the bot sent still exists. Raises TelegramError if
+    Telegram's answer doesn't tell.
+
+    Asks Telegram to remove the message's reply markup, which it doesn't have:
+    Telegram answers "message is not modified" if the message exists and
+    "message to edit not found" if it was deleted. Nothing is changed either way.
+    """
+    try:
+        await bot.edit_message_reply_markup(chat_id=chat_id, message_id=message_id)
+    except BadRequest as e:
+        error = str(e).lower()
+        if "not modified" in error:
+            return True
+        if "not found" in error:
+            return False
+        raise
+    return True
+
+
+async def watch_answer(
+    bot: Bot, answer: Message, text: str, command_message: Message
+) -> None:
+    """
+    Resends a /codigo answer (`text`, as HTML) each time it is deleted, until
+    WATCH_DURATION seconds after the command. Then deletes the answer.
+    """
+    deadline = time.monotonic() + WATCH_DURATION
+    chat_id = answer.chat_id
+    message_id = answer.message_id
+    while time.monotonic() < deadline:
+        await asyncio.sleep(WATCH_INTERVAL)
+        try:
+            exists = await message_exists(bot, chat_id, message_id)
+        except RetryAfter as e:
+            await asyncio.sleep(e.retry_after)
+            continue
+        except Forbidden as e:
+            logger.warning(f"/codigo: stopped watching {chat_id}/{message_id}: {e}")
+            return
+        except TelegramError as e:
+            logger.warning(f"/codigo: could not check {chat_id}/{message_id}: {e}")
+            continue
+        if exists:
+            continue
+
+        logger.info(f"/codigo: answer {chat_id}/{message_id} was deleted, resending")
+        resent = await try_msg(
+            bot,
+            chat_id=chat_id,
+            message_thread_id=command_message.message_thread_id,
+            parse_mode="HTML",
+            text=text,
+            reply_to_message_id=command_message.message_id,
+            allow_sending_without_reply=True,
+        )
+        if resent is None:
+            return
+        message_id = resent.message_id
+
+    logger.info(f"/codigo: deleting answer {chat_id}/{message_id} after the watch window")
+    await try_delete(bot, chat_id=chat_id, message_id=message_id)
+
+
+@command(member_exclusive=True, group_exclusive=True)
 async def codigo(update: Update, context: CallbackContext, cmd: Command) -> None:
     """
-    Looks up a RUT in MUFASA and replies with its carreras' nombre and estado
+    Looks up a RUT in MUFASA and replies with its carreras' nombre and estado.
+    Only works in the configured group. Answers that get deleted are resent.
     """
 
-    async def reply(text: str) -> None:
-        await try_msg(
+    async def reply(text: str, resend_if_deleted: bool = False) -> None:
+        sent = await try_msg(
             context.bot,
             chat_id=update.message.chat_id,
             message_thread_id=update.message.message_thread_id,
@@ -102,6 +181,14 @@ async def codigo(update: Update, context: CallbackContext, cmd: Command) -> None
             text=text,
             reply_to_message_id=update.message.message_id,
         )
+        if sent is not None and resend_if_deleted:
+            # Not application.create_task: the application waits for those
+            # tasks when it stops, which would hold up a restart for hours.
+            task = asyncio.create_task(
+                watch_answer(context.bot, sent, text, update.message)
+            )
+            _watchers.add(task)
+            task.add_done_callback(_watchers.discard)
 
     if not cmd.arg:
         await reply(USAGE)
@@ -140,10 +227,13 @@ async def codigo(update: Update, context: CallbackContext, cmd: Command) -> None
 
     rut_display = f"{body}-{dv}"
     if not carreras:
-        await reply(f"No se encontraron carreras para <code>{rut_display}</code>.")
+        await reply(
+            f"No se encontraron carreras para <code>{rut_display}</code>.",
+            resend_if_deleted=True,
+        )
         return
 
     lines = [f"Carreras de <code>{rut_display}</code>:"]
     for nombre, estado in carreras:
         lines.append(f"• {html.escape(str(nombre))}: {html.escape(str(estado))}")
-    await reply("\n".join(lines))
+    await reply("\n".join(lines), resend_if_deleted=True)

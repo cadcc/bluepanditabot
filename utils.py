@@ -1,6 +1,7 @@
 import random
 import re
 from string import ascii_lowercase, ascii_uppercase
+from typing import Optional
 
 from telegram import Message, Update, Bot, constants as tg_constants
 from telegram.error import TelegramError
@@ -42,12 +43,13 @@ async def _try_send(bot: Bot, attempts: int, function, error_message: str, **par
     return ret
 
 
-async def try_msg(bot: Bot, attempts: int = 2, **params) -> None:
+async def try_msg(bot: Bot, attempts: int = 2, **params) -> Optional[Message]:
     """
     Make multiple attempts to send a text message.
+    Returns the sent message, or None if every attempt failed.
     """
     error_message = "Messaging chat"
-    message = await _try_send(bot, attempts, bot.send_message, error_message, **params)
+    return await _try_send(bot, attempts, bot.send_message, error_message, **params)
 
 
 async def try_edit(bot: Bot, attempts: int = 2, **params) -> None:
