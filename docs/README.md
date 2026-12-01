@@ -6,7 +6,6 @@
 - [Códigos de carrera](codigo.md): `/codigo`
 - [Responses](responses.md): `/start`, `/tup`, `/hello`, `/gracias`, `/asistencia`
 - [Admin](admin.md): `/get_log`, `/prohibir`
-- [Text](text.md): `/slashear`, `/uwuspeech`, `/repetir`, `/distancia` (not registered)
 - [Development](development.md): how commands are built and how to add one
 
 ## Conventions shared by every command
@@ -18,10 +17,12 @@
   The check works from any chat, including a DM with the bot, as long as the
   sender is in that group. Anyone else gets `403 FORBIDDEN`, and the attempt
   is logged.
+- **Group only.** `/codigo` also has to be sent *in* that group. Anywhere
+  else, including a DM, it replies `403 FORBIDDEN`.
 - **Admins only.** `/get_log` and `/prohibir` also require the sender's user ID
   to be in `admin_ids`. Other users get no reply.
-- **Debug mode.** With `debug = True` the membership check is skipped. The
-  admin ID filter still applies.
+- **Debug mode.** With `debug = True` the membership and group checks are
+  skipped. The admin ID filter still applies.
 
 ### Argument or reply
 

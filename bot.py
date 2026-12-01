@@ -9,9 +9,9 @@ from commands.admin import get_log, prohibir
 from commands.codigo import codigo
 from commands.counter import contador, sumar, restar
 from commands.list import lista, agregar, quitar, editar, deslistar
-from commands.text import slashear, uwuspeech, repetir, distancia
 from commands.response import start, tup, gracias, weekly_poll, reply_hello
-from commands.tag import group_add, group_rm, new_group, gadd, grm, tag, list_groups, untag, stag, rename_group
+from commands.tag import group_add, group_rm, new_group, gadd, grm, tag, list_groups, untag, stag, \
+    rename_group, rg, rename_group_reply, rename_prompt_reply
 
 
 def main():
@@ -51,6 +51,9 @@ def main():
     application.add_handler(CommandHandler("untag", untag))
     application.add_handler(CallbackQueryHandler(stag, pattern='stag:.*'))
     application.add_handler(CommandHandler("rename_group", rename_group))
+    application.add_handler(CallbackQueryHandler(rg, pattern='rg:.*'))
+    application.add_handler(MessageHandler(
+        rename_prompt_reply & ~filters.COMMAND, rename_group_reply))
 
     # MUFASA
     application.add_handler(CommandHandler("codigo", codigo))

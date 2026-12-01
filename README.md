@@ -15,10 +15,9 @@ Bot-facing text is in Spanish.
 | `/contador`, `/sumar` (`/incrementar`), `/restar` (`/decrementar`) | Editable counter | [counter](docs/counter.md) |
 | `/lista` (`/listar`), `/agregar`, `/quitar`, `/editar`, `/deslistar` (`/cerrar`) | Editable numbered list | [list](docs/list.md) |
 | `/new_group`, `/group_add`, `/group_rm`, `/rename_group`, `/list_groups`, `/tag`, `/untag` | Tag groups (mention many people at once) | [tags](docs/tags.md) |
-| `/codigo` | Look up a RUT's carreras in MUFASA | [codigo](docs/codigo.md) |
+| `/codigo` | Look up a RUT's carreras in MUFASA (group only) | [codigo](docs/codigo.md) |
 | `/start`, `/tup`, `/hello`, `/gracias` (`/garcias`), `/asistencia` | Fixed replies, sticker, attendance poll | [responses](docs/responses.md) |
 | `/get_log`, `/prohibir` | Admin only: fetch the log, delete a bot message | [admin](docs/admin.md) |
-| `/slashear`, `/uwuspeech`, `/repetir`, `/distancia` | Text toys (**not registered yet**) | [text](docs/text.md) |
 
 Start with [docs/README.md](docs/README.md). It covers the conventions every
 command shares: who may use them, replying vs. passing an argument, and error

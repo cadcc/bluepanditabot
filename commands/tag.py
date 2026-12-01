@@ -2,15 +2,17 @@ from telegram import Update
 from telegram.ext import CallbackContext
 
 import pickle
-from re import match
+import re
 
 import data
 from data import persistence
-from commands.decorators import command
+from commands.decorators import command, member_exclusive
 from commands.base import Command
+from config.logger import log_command
 from utils import try_msg, guard_editable_bot_message, try_edit, try_delete, \
     guard_reply_to_message, guard_reply_to_bot_message
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import ForceReply, InlineKeyboardButton, InlineKeyboardMarkup, Message, Update
+from telegram.ext import filters
 
 tag_title = "\U0001F4A1 ATENCIÓN "
 
@@ -187,10 +189,105 @@ async def stag(update: Update, context: CallbackContext) -> None:
     return
 
 
+RENAME_PROMPT = "✏️ Nuevo nombre para el grupo "
+RENAME_PROMPT_REGEX = re.compile(
+    "^" + re.escape(RENAME_PROMPT) + r"«(?P<group>.+)»", re.DOTALL)
+
+
+def _rename(tag_groups: dict, old: str, new: str) -> str:
+    """
+    Renames group `old` to `new`, keeping its members, and returns the
+    message to show. chat_data is saved by the persistence's periodic update.
+    """
+    new = new.strip()
+    if old not in tag_groups:
+        return f"\U0001F44E No existe el grupo {old}"
+    if not new:
+        return "\U0001F44E Debes poner el nuevo nombre del grupo"
+    if " " in new or "%" in new or ":" in new:
+        return "\U0001F44E El nuevo nombre no puede llevar espacios, '%' ni ':'"
+    if new == old:
+        return f"El grupo ya se llama {old}"
+    if new in tag_groups:
+        return f"\U0001F44E Ya existe un grupo llamado {new}"
+
+    tag_groups[new] = tag_groups.pop(old)
+    return f"Grupo {old} renombrado a {new}"
+
+
+async def rg(update: Update, context: CallbackContext) -> None:
+    """
+    Button of /rename_group: asks for the group's new name, as a forced reply
+    that rename_group_reply handles.
+    """
+    tag_groups = context.chat_data.get("tag_groups", dict())
+
+    query = update.callback_query
+    await query.answer()
+    group = query.data.split(":", 1)[1]
+
+    if group not in tag_groups:
+        await query.edit_message_text(text=f"\U0001F44E No existe el grupo {group}")
+        return
+
+    original_message = query.message.reply_to_message
+    await try_delete(context.bot, chat_id=query.message.chat_id,
+                     message_id=query.message.message_id)
+    await try_msg(context.bot,
+                  chat_id=query.message.chat_id,
+                  message_thread_id=query.message.message_thread_id,
+                  text=f"{RENAME_PROMPT}«{group}» (responde a este mensaje):",
+                  reply_markup=ForceReply(selective=True,
+                                          input_field_placeholder="Nuevo nombre"),
+                  reply_to_message_id=original_message.message_id if original_message else None,
+                  allow_sending_without_reply=True)
+
+
+class _RenamePromptReply(filters.MessageFilter):
+    """Text messages replying to a rename prompt sent by a bot."""
+
+    def filter(self, message: Message) -> bool:
+        reply = message.reply_to_message
+        return bool(
+            message.text
+            and reply
+            and reply.from_user
+            and reply.from_user.is_bot
+            and reply.text
+            and reply.text.startswith(RENAME_PROMPT)
+        )
+
+
+rename_prompt_reply = _RenamePromptReply()
+
+
+@member_exclusive
+async def rename_group_reply(update: Update, context: CallbackContext) -> None:
+    """
+    Renames a group to the text of a reply to the prompt sent by rg
+    """
+    log_command(update)
+
+    if guard_reply_to_bot_message(update, context):
+        return
+    match = RENAME_PROMPT_REGEX.match(update.message.reply_to_message.text)
+    if not match:
+        return
+
+    tag_groups = context.chat_data.get("tag_groups", dict())
+    response = _rename(tag_groups, match.group("group"), update.message.text)
+    await try_msg(context.bot,
+                  chat_id=update.message.chat_id,
+                  message_thread_id=update.message.message_thread_id,
+                  text=response,
+                  reply_to_message_id=update.message.message_id)
+
+
 @command(member_exclusive=True)
 async def rename_group(update: Update, context: CallbackContext, cmd: Command) -> None:
     """
-    Renames a group
+    Renames a group. Without arguments, shows a button per group (handled by
+    rg) and asks for the new name.
     """
     arg = cmd.get_arg_or_reply()
     tag_groups = context.chat_data.get("tag_groups", dict())
@@ -216,21 +313,14 @@ async def rename_group(update: Update, context: CallbackContext, cmd: Command) -
             "Seleccione el grupo al cual renombrar:", reply_markup=reply_markup)
         return
 
-    arg = arg.split(" ")
-    if arg[0] not in tag_groups:
-        response = "\U0001F44D No existe el grupo" + arg[0] + "!!1!"
-    elif len(arg) != 2:
-        response = "\U0001F44D Debes poner el nombre del grupo y su nuevo nombre!!1!"
+    arg = arg.split()
+    if len(arg) != 2:
+        response = "\U0001F44E Uso: /rename_group nombre_actual nombre_nuevo"
     else:
-        tag_groups[arg[1]] = tag_groups[arg[0]]
-        tag_groups.pop(arg[0])
-        data.persistence.flush()
-
-        response = "Grupo " + arg[0] + " renombrado a " + arg[1]
+        response = _rename(tag_groups, arg[0], arg[1])
     await try_msg(context.bot,
                   chat_id=update.message.chat_id,
                   message_thread_id=update.message.message_thread_id,
-                  parse_mode="HTML",
                   text=response)
 
 

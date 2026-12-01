@@ -18,8 +18,8 @@ data.
 /new_group cocina
 ```
 
-Use single-word names. `/rename_group` splits on spaces, so a group whose
-name has spaces cannot be renamed.
+Prefer single-word names: `/tag` and `/rename_group` read the rest of the
+message as the name, and renamed groups cannot contain spaces.
 
 ## `/group_add <people...>`
 
@@ -62,13 +62,24 @@ Mentions everyone in a group:
 message containing `💡 ATENCIÓN` are ignored. Subject to Telegram's 48-hour
 deletion limit.
 
-## `/rename_group <old> <new>`
+## `/rename_group [<old> <new>]`
 
-Renames a group, keeping its members. Both names must be single words.
+Renames a group, keeping its members.
 
-> **Known issue:** with no argument, `/rename_group` shows a button per
-> group, but nothing handles those buttons (`rg:` callbacks), so tapping
-> them does nothing. Use the two-argument form.
+- **With two arguments**, renames `old` to `new` right away:
+
+  ```
+  /rename_group cocina patio
+  ```
+
+- **With no argument**, the bot shows a button per group. Tapping one replaces
+  the buttons with a prompt, `✏️ Nuevo nombre para el grupo «cocina»`. Reply
+  to the prompt with the new name. This is the only way to rename a group
+  whose current name has spaces.
+
+The new name cannot contain spaces, `%` or `:`, and cannot be the name of
+another group. In those cases the bot explains why and changes nothing.
+Only members can answer the prompt.
 
 ## Notes
 
