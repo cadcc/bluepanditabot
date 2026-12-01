@@ -31,6 +31,16 @@ WATCH_DURATION = 24 * 60 * 60
 _watchers: Set[asyncio.Task] = set()
 
 
+def asker_name(message: Message) -> str:
+    """
+    Name of who sent `message`, for the footer of the answer. Plain text, not
+    a mention, so the asker isn't notified.
+    """
+    if message.sender_chat:  # anonymous group admin or a channel
+        return message.sender_chat.title or "Anónimo"
+    return message.from_user.full_name
+
+
 def compute_dv(body: int) -> str:
     """Compute a RUT's digito verificador (modulo 11)."""
     total, factor = 0, 2
@@ -226,9 +236,10 @@ async def codigo(update: Update, context: CallbackContext, cmd: Command) -> None
         return
 
     rut_display = f"{body}-{dv}"
+    footer = f"\n\n<i>Consultado por {html.escape(asker_name(update.message))}</i>"
     if not carreras:
         await reply(
-            f"No se encontraron carreras para <code>{rut_display}</code>.",
+            f"No se encontraron carreras para <code>{rut_display}</code>.{footer}",
             resend_if_deleted=True,
         )
         return
@@ -236,4 +247,4 @@ async def codigo(update: Update, context: CallbackContext, cmd: Command) -> None
     lines = [f"Carreras de <code>{rut_display}</code>:"]
     for nombre, estado in carreras:
         lines.append(f"• {html.escape(str(nombre))}: {html.escape(str(estado))}")
-    await reply("\n".join(lines), resend_if_deleted=True)
+    await reply("\n".join(lines) + footer, resend_if_deleted=True)

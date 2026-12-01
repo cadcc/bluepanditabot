@@ -17,7 +17,15 @@ Reply:
 Carreras de 12345678-5:
 • Ingeniería Civil en Computación: Regular
 • Plan Común: Egresado
+
+Consultado por Ana Pérez
 ```
+
+The last line names who ran the command: their Telegram name, or the group's
+or channel's title when they post anonymously. It is plain text, not a
+mention, so they are not notified. It is also on the "no se encontraron
+carreras" answer, and stays on answers resent after a deletion, so you can
+still tell who asked after the command itself is deleted.
 
 ## Input rules
 
